@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mail Gateway V4 (RBAC Final)</title> 
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .status-SUCCESS { color: green; font-weight: bold; }
+        .status-FAILED { color: red; font-weight: bold; }
+        nav { margin-bottom: 20px; border-bottom: 1px solid #333; padding-bottom: 10px;}
+        .chart-container { position: relative; height:40vh; width:100%; }
+        .password-input { position: relative; }
+        .password-input input { padding-right: 35px; }
+        .password-input button { position: absolute; right: 0; top: 0; height: 100%; background: none; border: none; cursor: pointer; padding: 0 10px; margin: 0; }
+        .password-input button:hover { background: none !important; }
+    </style>
+</head>
+<body>
+<main class="container">
+    <nav>
+        <ul><li><strong>🚀 Gateway V4</strong></li></ul>
+        <ul>
+            <li><a href="/" role="button" class="outline">📊 Monitoring</a></li>
+            <li><a href="/logs">Logs</a></li>
+            <li><a href="/senders">Senders</a></li>
+            
+            {{if eq .CurrentUserRole "superadmin"}}
+            <li><a href="/admins">Admins</a></li>
+            {{end}}
+            
+            <li><a href="/logout" role="button" class="secondary">Logout ({{.CurrentUserRole}})</a></li>
+        </ul>
+    </nav>
+
+    {{if .Error}}<article class="status-FAILED">{{.Error}}</article>{{end}}
+
+    {{if eq .Page "dashboard"}}
+    <h2>Metrics & Traffic History</h2>
+    <div class="grid">
+        <article>
+            <h3>Antrian Tertunda</h3><p style="font-size: 3em;">{{.QueueSize}}</p>
+        </article>
+        <article>
+            <h3>Latensi Rata-Rata</h3><p style="font-size: 3em;" id="avgLatencyText">-- ms</p>
+        </article>
+    </div>
+    <div class="grid">
+        <article class="col-8"><div class="chart-container"><canvas id="trafficChart"></canvas></div></article>
+        <article class="col-4"><div class="chart-container"><canvas id="topSendersChart"></canvas></div></article>
+    </div>
+    {{end}}
+
+    {{if eq .Page "logs"}}
+        <h2>Audit Logs</h2>
+        <figure><table role="grid"><thead><tr><th>Time</th><th>Sender</th><th>Status</th><th>Latensi</th><th>Msg</th></tr></thead><tbody>
+            {{range .Logs}}<tr><td>{{.SentAt.Format "02 Jan 15:04"}}</td><td>{{.Sender}}</td><td><span class="status-{{.Status}}">{{.Status}}</span></td><td>{{.LatencyMs}} ms</td><td><small>{{.ErrorMessage}}</small></td></tr>{{end}}
+        </tbody></table></figure>
+    {{end}}
+
+    {{if eq .Page "senders"}}
+        <h2>Registered Senders</h2>
+        
+        {{if ne .CurrentUserRole "user"}}
+        <details>
+            <summary role="button">➕ Add New Sender</summary>
+            <article>
+                <form action="/sender/add" method="POST">
+                    <label>Email Address</label><input type="email" name="email" required>
+                    <label>SMTP Password</label><input type="password" name="password" required>
+                    <label>App Name</label><input type="text" name="app_name">
+                    <label>Rate Limit</label><input type="number" name="rate_limit" value="10" required>
+                    <label>IPs</label><input type="text" name="ips" placeholder="127.0.0.1" required>
+                    <button type="submit">Save</button>
+                </form>
+            </article>
+        </details>
+        {{end}}
+
+        <div class="grid">
+        {{range .Senders}}
+        <article>
+            <header>
+                <strong>{{.AppName}}</strong>
+                <span style="float:right; font-size:0.8em; background:#E74C3C; color:white; padding:2px 8px; border-radius:4px;">🚀 {{.RateLimit}} TPS</span>
+                <br><small>{{.Email}}</small>
+            </header>
+            
+            {{if ne $.CurrentUserRole "user"}}
+            <footer>
+                <form action="/sender/update-limit" method="POST" style="margin-bottom:10px;">
+                    <input type="hidden" name="email" value="{{.Email}}">
+                    <div class="grid">
+                        <input type="number" name="rate_limit" value="{{.RateLimit}}">
+                        <button type="submit" class="contrast outline">Set Limit</button>
+                    </div>
+                </form>
+                <form action="/sender/update-pass" method="POST" style="margin-bottom:10px;">
+                    <input type="hidden" name="email" value="{{.Email}}">
+                    <div class="password-input">
+                        <input type="password" id="pass_{{.Email}}" name="new_pass" placeholder="New Pass" required>
+                        <button type="button" onclick="togglePass('pass_{{.Email}}')">👁️</button>
+                    </div>
+                    <button type="submit" class="contrast" style="margin-top:5px; width:100%">Update Pass</button>
+                </form>
+                <a href="/sender/delete?email={{.Email}}" role="button" class="contrast outline" style="width: 100%; margin-top:10px;" onclick="return confirm('Hapus?');">Hapus</a>
+            </footer>
+            {{else}}
+            <footer><small><em>Read-only Mode</em></small></footer>
+            {{end}}
+        </article>
+        {{end}}
+        </div>
+    {{end}}
+    
+    {{if eq .Page "admins"}}
+        <h2>Manage Users</h2>
+        <details>
+            <summary role="button">➕ Add New User</summary>
+            <article>
+                <form action="/admin/add" method="POST">
+                    <div class="grid">
+                        <input type="text" name="username" placeholder="Username" required>
+                        <input type="password" name="password" placeholder="Password" required>
+                        <select name="role" required>
+                            <option value="user">User Biasa (View Only)</option>
+                            <option value="operator">Operator (Manage Senders)</option>
+                            <option value="superadmin">Super Admin</option>
+                        </select>
+                        <button type="submit">Add User</button>
+                    </div>
+                </form>
+            </article>
+        </details>
+        <table role="grid">
+        <thead><tr><th>Username</th><th>Role</th><th>Created At</th><th>Action</th></tr></thead>
+        <tbody>
+            {{range .Admins}}
+            <tr>
+            <td>{{.Username}}</td>
+            <td><mark>{{.Role}}</mark></td>
+            <td>{{.CreatedAt.Format "02 Jan 2006"}}</td>
+            <td>{{if ne .Username "admin"}}<a href="/admin/delete?username={{.Username}}" role="button" class="outline contrast" onclick="return confirm('Delete?')">Delete</a>{{end}}</td>
+            </tr>
+            {{end}}
+        </tbody>
+        </table>
+    {{end}}
+</main>
+<script>
+    let trafficChart; let topSendersChart;
+    function togglePass(id) {const i=document.getElementById(id);const b=i.nextElementSibling;if(i.type==="password"){i.type="text";b.innerText="🔒"}else{i.type="password";b.innerText="👁️"}}
+    async function loadChartData(){try{const r=await fetch('/api/stats');const d=await r.json();const v=d.avgLatency.filter(l=>l>0);const g=v.length?v.reduce((a,b)=>a+b,0)/v.length:0;document.getElementById('avgLatencyText').innerText=`${Math.round(g)} ms`;const c=document.getElementById('trafficChart');if(!trafficChart){trafficChart=new Chart(c,{type:'bar',data:{labels:d.labels,datasets:[{label:'Success',data:d.success,backgroundColor:'rgba(46, 204, 113, 0.7)'},{label:'Failed',data:d.failed,backgroundColor:'rgba(231, 76, 60, 0.7)'}]},options:{responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}}})}else{trafficChart.data.labels=d.labels;trafficChart.data.datasets[0].data=d.success;trafficChart.data.datasets[1].data=d.failed;trafficChart.update()}}catch(e){}}
+    async function loadTopSenders(){try{const r=await fetch('/api/top-senders');const d=await r.json();const l=d.map(i=>i.name);const c=d.map(i=>i.count);const x=document.getElementById('topSendersChart');if(!topSendersChart){topSendersChart=new Chart(x,{type:'pie',data:{labels:l,datasets:[{data:c,backgroundColor:['#3498db','#9b59b6','#2ecc71','#e67e22','#f1c40f'],hoverOffset:4}]},options:{responsive:true,maintainAspectRatio:false}})}else{topSendersChart.data.labels=l;topSendersChart.data.datasets[0].data=c;topSendersChart.update()}}catch(e){}}
+    document.addEventListener('DOMContentLoaded',()=>{if(document.getElementById('trafficChart')){loadChartData();loadTopSenders();setInterval(()=>{loadChartData();loadTopSenders()},30000)}});
+</script>
+</body>
+</html>

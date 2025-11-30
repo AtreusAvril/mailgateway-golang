@@ -1,0 +1,10 @@
+# Abaikan binary hasil build (karena bisa kita build ulang)
+services/gateway/gateway
+services/dashboard/dashboard
+
+# Abaikan folder data database (jika ada)
+mail_data/
+*.log
+.DS_Store
+.idea/
+.vscode/
